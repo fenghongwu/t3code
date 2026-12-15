@@ -71,7 +71,8 @@ jobs:
             echo "::error::No .xcworkspace found in apps/mobile/ios"
             exit 1
           fi
-          SCHEME="$(xcodebuild -workspace "$WORKSPACE" -list -json | jq -r '.workspace.schemes[]' | grep -v '^Pods-' | head -n 1)"
+          PROJECT_NAME="$(basename "$(ls -d ios/*.xcodeproj | head -n 1)" .xcodeproj)"
+          SCHEME="$(xcodebuild -project "ios/${PROJECT_NAME}.xcodeproj" -list -json | jq -r '.project.schemes[0]')"
           echo "Workspace: $WORKSPACE"
           echo "Scheme: $SCHEME"
           xcodebuild \
