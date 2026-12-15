@@ -18,7 +18,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-ipa:
@@ -110,3 +110,13 @@ jobs:
           path: ${{ runner.temp }}/T3Code-iOS16.6-unsigned.ipa
           retention-days: 14
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios16-${{ github.run_number }}"
+          gh release create "$TAG" \
+            "$RUNNER_TEMP/T3Code-iOS16.6-unsigned.ipa" \
+            --title "T3 Code iOS 16.6 Unsigned (${{ inputs.variant }} #${{ github.run_number }})" \
+            --notes "Unsigned iOS 16.6+ IPA for TrollStore (bundle id: \`${{ inputs.bundle_id }}\`, commit: \`${{ github.sha }}\`)."
