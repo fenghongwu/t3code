@@ -58,12 +58,6 @@ jobs:
       - name: Install mobile dependencies
         run: pnpm install --frozen-lockfile --filter=@t3tools/mobile...
 
-      - name: Prepare public env config
-        run: |
-          if [ ! -f .env ] && [ -f .env.example ]; then
-            cp .env.example .env
-          fi
-
       - name: Expo prebuild (iOS)
         working-directory: apps/mobile
         run: |
