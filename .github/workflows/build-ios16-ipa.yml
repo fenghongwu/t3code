@@ -1,0 +1,117 @@
+name: Build iOS 16.6 Unsigned IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: App variant
+        required: true
+        default: production
+        type: choice
+        options:
+          - production
+          - preview
+      bundle_id:
+        description: iOS Bundle Identifier
+        required: true
+        default: com.t3tools.t3code
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      APP_VARIANT: ${{ inputs.variant }}
+      EXPO_NO_GIT_STATUS: "1"
+      EXPO_NO_TYPESCRIPT_SETUP: "1"
+      T3CODE_IOS_PERSONAL_TEAM: "1"
+      T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID: ${{ inputs.bundle_id }}
+      NODE_OPTIONS: --max-old-space-size=8192
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select latest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          LATEST_XCODE="$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)"
+          echo "Using $LATEST_XCODE"
+          sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: package.json
+
+      - name: Enable corepack and pnpm
+        run: |
+          npm install --global corepack@latest
+          corepack enable
+          pnpm --version
+
+      - name: Install mobile dependencies
+        run: pnpm install --frozen-lockfile --filter=@t3tools/mobile...
+
+      - name: Prepare public env config
+        run: |
+          if [ ! -f .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+
+      - name: Expo prebuild (iOS)
+        working-directory: apps/mobile
+        run: |
+          npx expo prebuild --clean --platform ios
+
+      - name: Verify CocoaPods and Build Unsigned Release .app
+        working-directory: apps/mobile
+        run: |
+          WORKSPACE="$(ls -d ios/*.xcworkspace | head -n 1)"
+          if [ -z "$WORKSPACE" ]; then
+            echo "::error::No .xcworkspace found in apps/mobile/ios"
+            exit 1
+          fi
+          SCHEME="$(xcodebuild -workspace "$WORKSPACE" -list -json | jq -r '.workspace.schemes[]' | grep -v '^Pods-' | head -n 1)"
+          echo "Workspace: $WORKSPACE"
+          echo "Scheme: $SCHEME"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package IPA for TrollStore
+        run: |
+          APP_PATH="$(find "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -n 1)"
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::No .app bundle produced"
+            exit 1
+          fi
+          echo "Found app: $APP_PATH"
+          plutil -p "$APP_PATH/Info.plist" | grep -E 'MinimumOSVersion|CFBundleIdentifier|CFBundleShortVersionString' || true
+          rm -rf "$RUNNER_TEMP/ipa-stage"
+          mkdir -p "$RUNNER_TEMP/ipa-stage/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa-stage/Payload/"
+          (cd "$RUNNER_TEMP/ipa-stage" && zip -qry "$RUNNER_TEMP/T3Code-iOS16.6-unsigned.ipa" Payload)
+          ls -lh "$RUNNER_TEMP/T3Code-iOS16.6-unsigned.ipa"
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: T3Code-iOS16.6-unsigned-ipa
+          path: ${{ runner.temp }}/T3Code-iOS16.6-unsigned.ipa
+          retention-days: 14
+          if-no-files-found: error
