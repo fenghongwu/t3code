@@ -23,7 +23,7 @@ permissions:
 jobs:
   build-ipa:
     name: Build Unsigned iOS IPA
-    runs-on: macos-26-intel
+    runs-on: macos-26-large
     timeout-minutes: 90
     env:
       APP_VARIANT: ${{ inputs.variant }}
